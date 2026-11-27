@@ -1,0 +1,35 @@
+# Local full stack: docker compose up --build
+# First run: docker compose run --rm -e ALLOW_SEED=true backend node src/seed.js
+services:
+  mongo:
+    image: mongo:7
+    volumes: [mongo-data:/data/db]
+    healthcheck: { test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"], interval: 10s, timeout: 5s, retries: 10 }
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    healthcheck: { test: ["CMD", "redis-cli", "ping"], interval: 10s, timeout: 3s, retries: 10 }
+  backend:
+    build: ./backend
+    environment:
+      MONGODB_URI: mongodb://mongo:27017/stockpulse
+      REDIS_URL: redis://redis:6379
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in a .env file next to docker-compose.yml}
+      CLIENT_URL: http://localhost:8080
+      PORT: 5000
+      APP_URL: ${APP_URL:-http://localhost:8080}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASS: ${SMTP_PASS:-}
+      EMAIL_FROM: ${EMAIL_FROM:-StockPulse <no-reply@stockpulse.local>}
+    ports: ["5000:5000"]
+    volumes: [uploads:/app/uploads]
+    depends_on: { mongo: { condition: service_healthy }, redis: { condition: service_healthy } }
+    restart: unless-stopped
+  frontend:
+    build: { context: ./frontend, args: { VITE_API_URL: http://localhost:5000/api } }
+    ports: ["8080:80"]
+    depends_on: [backend]
+    restart: unless-stopped
+volumes: { mongo-data: {}, uploads: {} }

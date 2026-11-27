@@ -1,0 +1,25 @@
+const express = require('express'), cors = require('cors'), morgan = require('morgan'), path = require('path'), mongoose = require('mongoose');
+const logger = require('./utils/logger'), cache = require('./services/cache');
+const app = express();
+app.set('trust proxy', 1);
+app.use(cors({ origin: (process.env.CLIENT_URL || 'http://localhost:5173').split(',') }));
+app.use(express.json({ limit: '100kb' }));
+app.use(require('./middleware/sanitize'));
+if (process.env.NODE_ENV !== 'test') app.use(morgan(':method :url :status :res[content-length] - :response-time ms', { stream: { write: (m) => logger.info(m.trim()) } }));
+app.use('/uploads', express.static(path.join(__dirname, '../uploads'), { setHeaders: (res) => { res.set('X-Content-Type-Options', 'nosniff'); res.set('Cross-Origin-Resource-Policy', 'cross-origin'); } }));
+app.get('/api/health', (req, res) => {
+  const db = mongoose.connection.readyState === 1;
+  res.status(db ? 200 : 503).json({ success: db, status: db ? 'ok' : 'database unavailable', cache: cache.enabled() ? 'redis' : 'off' });
+});
+app.use('/api/auth', require('./routes/auth'));
+app.use('/api/products', require('./routes/products'));
+app.use('/api/inventory', require('./routes/inventory'));
+app.use('/api/orders', require('./routes/orders'));
+app.use('/api/warehouses', require('./routes/warehouses'));
+app.use('/api/replenishments', require('./routes/replenishments'));
+app.use('/api/analytics', require('./routes/analytics'));
+app.use('/api/uploads', require('./routes/uploads'));
+app.use('/api/suppliers', require('./routes/suppliers'));
+app.use((req, res) => res.status(404).json({ success: false, message: 'Route not found' }));
+app.use(require('./middleware/error'));
+module.exports = app;
